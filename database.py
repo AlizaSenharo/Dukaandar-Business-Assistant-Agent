@@ -1,5 +1,4 @@
 import sqlite3
-import json
 from datetime import datetime
 
 DB_NAME = "dukaan.db"
@@ -15,11 +14,12 @@ def init_db():
         CREATE TABLE IF NOT EXISTS entries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             type TEXT,
+            category TEXT,
             item TEXT,
-            unit_cost Real,
             quantity REAL,
             unit TEXT,
             amount REAL,
+            unit_cost REAL,
             customer TEXT,
             supplier TEXT,
             date TEXT,
@@ -29,16 +29,17 @@ def init_db():
     """)
     conn.commit()
     conn.close()
-    print("Database ready!")
+    print("Database ban gayi!")
 
 def save_entry(entry):
     conn = get_connection()
     conn.execute("""
-        INSERT INTO entries 
-        (type, item, quantity, unit, amount, unit_cost, customer, supplier, date, raw_text, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,)
+        INSERT INTO entries
+        (type, category, item, quantity, unit, amount, unit_cost, customer, supplier, date, raw_text, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         entry.get("type"),
+        entry.get("category"),
         entry.get("item"),
         entry.get("quantity"),
         entry.get("unit"),
@@ -48,11 +49,11 @@ def save_entry(entry):
         entry.get("supplier"),
         entry.get("date"),
         entry.get("raw_text"),
-        datetime.now().isoformat()
+        entry.get("created_at", datetime.now().isoformat())
     ))
     conn.commit()
     conn.close()
-    return True
+    print("SAVE OK")
 
 def get_all_entries():
     conn = get_connection()
@@ -60,10 +61,20 @@ def get_all_entries():
     conn.close()
     return [dict(row) for row in rows]
 
-def get_entries_as_json():
-    entries = get_all_entries()
-    return json.dumps(entries, indent=2, ensure_ascii=False)
-
 if __name__ == "__main__":
     init_db()
+    save_entry({
+        "type": "sale",
+        "category": "kirana",
+        "item": "cheeni",
+        "quantity": 2,
+        "unit": "kg",
+        "amount": 300,
+        "unit_cost": 140,
+        "customer": "test",
+        "supplier": "",
+        "date": "2026-12-20",
+        "raw_text": "test entry"
+    })
     print("Test: Database ban gayi!")
+    print(get_all_entries())
