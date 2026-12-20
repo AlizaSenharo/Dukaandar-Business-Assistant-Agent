@@ -16,6 +16,7 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             type TEXT,
             item TEXT,
+            unit_cost Real,
             quantity REAL,
             unit TEXT,
             amount REAL,
@@ -34,14 +35,15 @@ def save_entry(entry):
     conn = get_connection()
     conn.execute("""
         INSERT INTO entries 
-        (type, item, quantity, unit, amount, customer, supplier, date, raw_text, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (type, item, quantity, unit, amount, unit_cost, customer, supplier, date, raw_text, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,)
     """, (
         entry.get("type"),
         entry.get("item"),
         entry.get("quantity"),
         entry.get("unit"),
         entry.get("amount"),
+        entry.get("unit_cost"),
         entry.get("customer"),
         entry.get("supplier"),
         entry.get("date"),
