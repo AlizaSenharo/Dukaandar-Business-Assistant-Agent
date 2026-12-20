@@ -1,111 +1,92 @@
-from entry_parser import parse_message
+from entry_parser import parse_entry
 
 
-def find_missing_information(entry):
-    transaction_type = entry.get("type")
+def check_missing_information(entry):
+    transaction_type = entry["type"]
     missing = []
 
-    if transaction_type == "unknown":
-        return missing
+    # Every transaction needs an amount.
+    if entry["amount"] is None:
+        missing.append("amount")
 
-    if transaction_type == "kharcha":
-        if entry.get("amount") is None:
-            missing.append("amount")
-
-    elif transaction_type == "sale":
-        if entry.get("amount") is None:
-            missing.append("amount")
-
-    elif transaction_type == "kharidari":
-        if not entry.get("item"):
+    # These transaction types require item and quantity.
+    if transaction_type in {
+        "sale",
+        "kharidari",
+        "udhaar"
+    }:
+        if not entry["item"]:
             missing.append("item")
 
-        if entry.get("amount") is None:
-            missing.append("amount")
+        if entry["quantity"] is None:
+            missing.append("quantity")
 
-    elif transaction_type == "udhaar":
-        if not entry.get("customer"):
+    # Credit and repayment require customer.
+    if transaction_type in {
+        "udhaar",
+        "udhaar_wapsi"
+    }:
+        if not entry["customer"]:
             missing.append("customer")
-
-        if entry.get("amount") is None:
-            missing.append("amount")
-
-    elif transaction_type == "udhaar_wapsi":
-        if not entry.get("customer"):
-            missing.append("customer")
-
-        if entry.get("amount") is None:
-            missing.append("amount")
 
     return missing
 
 
-def process_entry(raw_text):
-    parsed = parse_message(raw_text)
-
-    if (
-        len(parsed["entries"]) == 1
-        and parsed["entries"][0]["type"] == "unknown"
-    ):
-        return {
-            "status": "not_understood",
-            "data": parsed,
-            "message": (
-                "I could not identify a shop transaction. "
-                "Please try a sales, expense or credit example."
-            ),
-        }
-
-    for index, entry in enumerate(parsed["entries"]):
-        missing = find_missing_information(entry)
-
-        if missing and not entry["needs_followup"]:
-            entry["needs_followup"] = True
-            entry["followup_question"] = (
-                "Please provide: " + ", ".join(missing)
-            )
-
-    needs_followup = any(
-        entry["needs_followup"]
-        for entry in parsed["entries"]
-    )
-
-    return {
-        "status": (
-            "needs_followup"
-            if needs_followup
-            else "awaiting_confirmation"
-        ),
-        "data": parsed,
-        "message": (
-            "Please answer the follow-up question."
-            if needs_followup
-            else "Please review and confirm before saving."
-        ),
+def make_follow_up_question(missing):
+    questions = {
+        "amount": "Is transaction ki total amount kitni hai?",
+        "item": "Kaunsi item thi?",
+        "quantity": "Kitni quantity thi?",
+        "customer": "Customer ka naam kya hai?"
     }
 
+    return " ".join(
+        questions[field]
+        for field in missing
+    )
 
-def confirm_entry(user_confirmation, parsed_data):
-    answer = user_confirmation.strip().lower()
 
-    if answer in {
-        "yes", "y", "haan", "han", "ji", "confirm"
-    }:
+def process_entry(user_text):
+    result = parse_entry(user_text)
+
+    all_missing = []
+
+    for entry in result["entries"]:
+        missing = check_missing_information(entry)
+        all_missing.extend(missing)
+
+    all_missing = list(dict.fromkeys(all_missing))
+
+    if all_missing:
+        result["needs_follow_up"] = True
+        result["follow_up_question"] = (
+            make_follow_up_question(all_missing)
+        )
+        result["ready_for_confirmation"] = False
+
+    else:
+        result["needs_follow_up"] = False
+        result["follow_up_question"] = None
+        result["ready_for_confirmation"] = True
+
+    return result
+
+
+def confirm_entry(result, confirmed):
+    if result.get("needs_follow_up"):
         return {
-            "status": "confirmed",
-            "data": parsed_data,
-            "message": "Confirmed. Ready for database saving.",
+            "status": "incomplete",
+            "message": "Please provide missing information."
         }
 
-    if answer in {"no", "n", "nahi", "cancel"}:
+    if not confirmed:
         return {
             "status": "cancelled",
-            "data": None,
-            "message": "Entry cancelled. Nothing was saved.",
+            "message": "Transaction was not saved."
         }
 
     return {
-        "status": "needs_confirmation",
-        "data": parsed_data,
-        "message": "Please reply yes or no.",
+        "status": "confirmed",
+        "message": "Transaction is confirmed and ready for backend saving.",
+        "data": result
     }

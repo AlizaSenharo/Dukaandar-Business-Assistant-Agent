@@ -1,22 +1,20 @@
-def transcribe_audio(audio_path):
-    if not audio_path:
-        raise ValueError("Audio file path is required.")
-
+def transcribe_audio(audio_file):
     try:
         from faster_whisper import WhisperModel
-    except ImportError as exc:
-        raise RuntimeError(
-            "Please install faster-whisper first."
-        ) from exc
+
+    except ImportError:
+        raise ImportError(
+            "Please install faster-whisper."
+        )
 
     model = WhisperModel(
-        "small",
+        "base",
         device="cpu",
         compute_type="int8"
     )
 
     segments, info = model.transcribe(
-        audio_path,
+        audio_file,
         beam_size=5
     )
 
@@ -24,10 +22,5 @@ def transcribe_audio(audio_path):
         segment.text.strip()
         for segment in segments
     )
-
-    if not transcript.strip():
-        raise ValueError(
-            "No speech could be recognized from this audio."
-        )
 
     return transcript.strip()

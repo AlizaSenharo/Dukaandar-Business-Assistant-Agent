@@ -1,20 +1,40 @@
-import json
 import os
+import json
 from google import genai
+from dotenv import load_dotenv
+load_dotenv()
 
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-3.5-flash-lite"
 
-SYSTEM_PROMPT = """
-You are the transaction parser for Dukaandar,
-a business assistant for Pakistani shopkeepers.
+TRANSACTION_TYPES = [
+    "sale",
+    "kharcha",
+    "kharidari",
+    "udhaar",
+    "udhaar_wapsi"
+]
 
-Understand Roman Urdu, Urdu and English.
 
-Return ONLY valid JSON in this exact structure:
+def get_client():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+      raise valueError("GEMINI_API_KEY is not configured.") 
+    return genai.Client(api_key=api_key)
 
-{
+def extract_transaction(user_text: str) -> dict:
+    if not user_text or not user_text.strip():
+        raise ValueError("Transaction text cannot be empty.")
+
+    prompt = f"""
+You are an AI transaction parser for Pakistani shopkeepers.
+
+Understand Urdu, Roman Urdu and English.
+
+Convert the shopkeeper's message into the JSON format below.
+
+{{
   "entries": [
-    {
+    {{
       "type": "sale",
       "item": null,
       "quantity": null,
@@ -24,88 +44,70 @@ Return ONLY valid JSON in this exact structure:
       "category": null,
       "supplier": null,
       "unit_cost": null,
-      "date": null,
-      "needs_followup": false,
-      "followup_question": null,
-      "warnings": []
-    }
+      "date": null
+    }}
   ],
+  "needs_follow_up": false,
+  "follow_up_question": null,
+  "confidence": 0.0,
   "raw_text": ""
-}
+}}
 
 Allowed types:
-sale, kharcha, kharidari, udhaar, udhaar_wapsi, unknown.
+sale, kharcha, kharidari, udhaar, udhaar_wapsi.
 
 Rules:
-1. Return one entry for each separate transaction.
-2. Never merge two different transactions.
-3. Never invent missing values.
-4. Missing values must be null.
-5. amount is the total transaction amount.
-6. unit_cost is the cost of one unit only when explicitly stated.
-7. Never calculate amount or unit_cost.
-8. quantity and amount must be numbers, not strings.
-9. Commas in amounts are thousands separators.
-   Example: 4,200 means 4200.
-10. Do not copy quantity into amount.
-11. If amount is missing, keep it null.
-12. For udhaar, customer is the person receiving credit.
-13. For udhaar_wapsi, customer is the person returning money.
-14. Remove honorifics such as bhai, baji, khala and Mrs
-    from customer names.
-15. If essential information is missing, set
-    needs_followup to true and ask a short question.
-16. For a normal greeting or unrelated text, return
-    one entry with type unknown.
-17. warnings must always be a list of strings.
-18. raw_text must be the original input.
-19. Do not include Markdown or explanations.
-20. Do not add extra keys.
+1. Return valid JSON only.
+2. Optional unavailable fields must be null.
+3. Keep amount and unit_cost separate.
+4. Never calculate profit, stock or customer balances.
+5. Never invent missing amounts or quantities.
+6. Preserve the original sentence in raw_text.
+7. Use multiple entries if multiple transactions are mentioned.
+8. Set needs_follow_up true if essential information is missing.
+9. Ask a short clarification question in Urdu/Roman Urdu.
+10. Repayment must be udhaar_wapsi, not sale.
+11. A purchase cost must not be confused with unit_cost.
+12. If the message is not a transaction, ask for clarification.
+
+Examples:
+
+"Aaj 5 kilo chawal 1200 mein beche"
+Sale, chawal, quantity 5, unit kg, amount 1200.
+
+"Bijli ka bill 3500 diya"
+Kharcha, category bijli, amount 3500.
+
+"Ali ko 2 kilo cheeni udhaar di 400 ki"
+Udhaar, customer Ali, cheeni, quantity 2,
+unit kg, amount 400.
+
+"Ali ne 200 wapas diye"
+Udhaar_wapsi, customer Ali, amount 200.
+
+"10 kilo cheeni 1500 mein mangwai"
+Kharidari, cheeni, quantity 10, unit kg,
+amount 1500.
+
+Shopkeeper message:
+{user_text}
 """
 
-
-def extract_transaction(raw_text: str) -> dict:
-    if not isinstance(raw_text, str) or not raw_text.strip():
-        raise ValueError("Please enter some text.")
-
-    api_key = os.getenv("GEMINI_API_KEY")
-
-    if not api_key:
-        raise RuntimeError(
-            "GEMINI_API_KEY is not configured."
-        )
-
-    client = genai.Client(api_key=api_key)
+    client = get_client()
 
     response = client.models.generate_content(
         model=MODEL_NAME,
-        contents=(
-            SYSTEM_PROMPT
-            + "\n\nShopkeeper message:\n"
-            + raw_text
-        )
+        contents=prompt,
+        config={
+            "response_mime_type": "application/json"
+        }
     )
 
-    response_text = (response.text or "").strip()
-
-    if response_text.startswith("```"):
-        response_text = response_text.replace(
-            "```json", "", 1
-        )
-        response_text = response_text.replace(
-            "```", ""
-        ).strip()
-
     try:
-        result = json.loads(response_text)
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            "AI returned invalid JSON."
-        ) from exc
+        result = json.loads(response.text)
+    except (json.JSONDecodeError, TypeError):
+        raise ValueError("AI returned invalid JSON.")
 
-    if not isinstance(result, dict):
-        raise ValueError(
-            "AI response must be a JSON object."
-        )
+    result["raw_text"] = user_text
 
     return result
