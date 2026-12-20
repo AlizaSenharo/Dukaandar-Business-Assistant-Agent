@@ -18,7 +18,7 @@ TRANSACTION_TYPES = [
 def get_client():
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-      raise valueError("GEMINI_API_KEY is not configured.") 
+      raise ValueError("GEMINI_API_KEY is not configured.") 
     return genai.Client(api_key=api_key)
 
 def extract_transaction(user_text: str) -> dict:
