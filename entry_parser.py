@@ -1,11 +1,14 @@
+
 from ai_service import extract_transaction
+
 
 ALLOWED_TYPES = {
     "sale",
     "kharcha",
     "kharidari",
     "udhaar",
-    "udhaar_wapsi"
+    "udhaar_wapsi",
+    "unknown"
 }
 
 ENTRY_FIELDS = [
@@ -18,7 +21,10 @@ ENTRY_FIELDS = [
     "category",
     "supplier",
     "unit_cost",
-    "date"
+    "date",
+    "needs_followup",
+    "followup_question",
+    "warnings"
 ]
 
 
@@ -33,6 +39,13 @@ def validate_entry(entry):
         field: entry.get(field)
         for field in ENTRY_FIELDS
     }
+
+    if not isinstance(clean_entry["warnings"], list):
+        clean_entry["warnings"] = []
+
+    clean_entry["needs_followup"] = bool(
+        clean_entry["needs_followup"]
+    )
 
     return clean_entry
 
@@ -58,14 +71,42 @@ def parse_entry(text: str) -> dict:
         for entry in entries
     ]
 
+    # Accept both old and agreed field names from AI.
+    needs_followup = result.get(
+        "needs_followup",
+        result.get("needs_follow_up", False)
+    )
+
+    followup_question = result.get(
+        "followup_question",
+        result.get("follow_up_question")
+    )
+
     return {
         "entries": clean_entries,
-        "needs_follow_up": bool(
-            result.get("needs_follow_up", False)
-        ),
-        "follow_up_question": result.get(
-            "follow_up_question"
-        ),
+        "needs_followup": bool(needs_followup),
+        "followup_question": followup_question,
         "confidence": result.get("confidence", 0.0),
         "raw_text": raw_text
     }
+
+
+# Compatibility with QA scripts and other modules.
+def parse_message(text: str) -> dict:
+    return parse_entry(text)
+
+
+def validate_parser_output(result: dict) -> bool:
+    if not isinstance(result, dict):
+        return False
+
+    if not isinstance(result.get("entries"), list):
+        return False
+
+    try:
+        for entry in result["entries"]:
+            validate_entry(entry)
+    except ValueError:
+        return False
+
+    return True
